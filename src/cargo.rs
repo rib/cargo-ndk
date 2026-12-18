@@ -306,6 +306,7 @@ pub(crate) fn run(
     link_cxx_shared: bool,
     cargo_args: &[String],
     cargo_manifest: &Path,
+    collect_artifacts: bool,
 ) -> Result<(std::process::ExitStatus, Vec<Artifact>)> {
     if version.major < 23 {
         shell.error("NDK versions less than r23 are not supported. Install an up-to-date version of the NDK.").unwrap();
@@ -361,12 +362,23 @@ pub(crate) fn run(
     let (cargo_args, subcommand_args) = cargo_args.split_at(mid);
     let mut cargo_args = cargo_args.to_vec();
 
-    append_target_args(&mut cargo_args, dir, cargo_manifest, triple);
+    append_target_args(
+        &mut cargo_args,
+        dir,
+        cargo_manifest,
+        triple,
+        collect_artifacts,
+    );
 
     cargo_cmd.args(&cargo_args);
 
     if !subcommand_args.is_empty() {
         cargo_cmd.args(subcommand_args);
+    }
+
+    if !collect_artifacts {
+        let status = cargo_cmd.status().context("failed running cargo process")?;
+        return Ok((status, Vec::new()));
     }
 
     let mut child = cargo_cmd
@@ -398,6 +410,7 @@ fn append_target_args(
     dir: &Path,
     cargo_manifest: &Path,
     triple: &str,
+    collect_artifacts: bool,
 ) {
     if cargo_manifest
         .parent()
@@ -410,8 +423,10 @@ fn append_target_args(
     cargo_args.push("--target".into());
     cargo_args.push(triple.into());
 
-    cargo_args.push("--message-format".into());
-    cargo_args.push("json-render-diagnostics".into());
+    if collect_artifacts {
+        cargo_args.push("--message-format".into());
+        cargo_args.push("json-render-diagnostics".into());
+    }
 }
 
 #[cfg(test)]
@@ -501,6 +516,7 @@ mod tests {
             Path::new("/workspace/app"),
             Path::new("/workspace/app/Cargo.toml"),
             "aarch64-linux-android",
+            true,
         );
 
         assert_eq!(
@@ -524,6 +540,7 @@ mod tests {
             Path::new("/workspace"),
             Path::new("/workspace/member/Cargo.toml"),
             "aarch64-linux-android",
+            true,
         );
 
         assert_eq!(
@@ -537,6 +554,24 @@ mod tests {
                 "--message-format",
                 "json-render-diagnostics",
             ]
+        );
+    }
+
+    #[test]
+    fn publish_without_output_dir_only_adds_target() {
+        let mut args = vec![OsString::from("publish"), OsString::from("--dry-run")];
+
+        append_target_args(
+            &mut args,
+            Path::new("/workspace/app"),
+            Path::new("/workspace/app/Cargo.toml"),
+            "aarch64-linux-android",
+            false,
+        );
+
+        assert_eq!(
+            args,
+            vec!["publish", "--dry-run", "--target", "aarch64-linux-android"]
         );
     }
 

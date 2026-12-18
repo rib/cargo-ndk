@@ -673,6 +673,7 @@ pub fn run(args: Vec<String>) -> anyhow::Result<()> {
                 args.link_libcxx_shared,
                 &args.cargo_args,
                 &cargo_manifest,
+                args.output_dir.is_some(),
             )?;
             let code = status.code().unwrap_or(-1);
 
@@ -689,18 +690,18 @@ pub fn run(args: Vec<String>) -> anyhow::Result<()> {
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
-    // Determine the package being built so we only copy its artifacts.
-    let current_package_id = match metadata.packages.iter().find(|p| {
-        manifest_paths_match(&cargo_manifest, p.manifest_path.as_std_path(), &working_dir)
-    }) {
-        Some(p) => p.id.clone(),
-        None => {
-            shell.error("Could not determine current package from manifest")?;
-            std::process::exit(1);
-        }
-    };
-
     if let Some(output_dir) = args.output_dir.as_ref() {
+        // Determine the package being built so we only copy its artifacts.
+        let current_package_id = match metadata.packages.iter().find(|p| {
+            manifest_paths_match(&cargo_manifest, p.manifest_path.as_std_path(), &working_dir)
+        }) {
+            Some(p) => p.id.clone(),
+            None => {
+                shell.error("Could not determine current package from manifest")?;
+                std::process::exit(1);
+            }
+        };
+
         shell.concise(|shell| {
             shell.status(
                 "Copying",
